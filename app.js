@@ -12,6 +12,19 @@
   ];
   const KAT_RENK = Object.fromEntries(KATEGORI);
 
+  // ---------- Telefon uygulaması mı? ----------
+  // App Store / Google Play paketinde (Capacitor) çalışırken telefonun kendi özelliklerine
+  // (bildirim, titreşim, paylaşma, geri tuşu) erişilir. Web sürümünde bunlar boş kalır.
+  const CAP = window.Capacitor;
+  const IS_NATIVE = !!(CAP && typeof CAP.isNativePlatform === 'function' && CAP.isNativePlatform());
+  const nativePlugin = (name) => (IS_NATIVE && typeof CAP.registerPlugin === 'function' ? CAP.registerPlugin(name) : null);
+  const LN = nativePlugin('LocalNotifications');
+  const Haptics = nativePlugin('Haptics');
+  const Filesystem = nativePlugin('Filesystem');
+  const Share = nativePlugin('Share');
+  const AppPlugin = nativePlugin('App');
+  let reminderTimer = null; // hatırlatmaları kısa bir gecikmeyle yeniden kurmak için
+
   // ---------- Küçük yardımcılar ----------
   const $ = (s, r = document) => r.querySelector(s);
   function h(tag, props = {}, ...kids) {
@@ -32,7 +45,12 @@
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   // Android'de kısa bir titreşim; desteklemeyen telefonda sessizce geçer.
-  const buzz = (ms = 12) => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* desteklenmiyor */ } };
+  const buzz = (ms = 12) => {
+    try {
+      if (Haptics) Haptics.impact({ style: 'LIGHT' }).catch(() => {});
+      else if (navigator.vibrate) navigator.vibrate(ms);
+    } catch (e) { /* desteklenmiyor */ }
+  };
 
   // Alttaki kısa bilgi balonu. undo verilirse "Geri al" düğmesi de çıkar.
   let toastTimer = null;
@@ -149,6 +167,7 @@
       butce: s.butce && s.butce.tutar > 0 ? { tutar: s.butce.tutar, taksitDahil: s.butce.taksitDahil !== false } : null,
       sonKategori: KAT_RENK[s.sonKategori] ? s.sonKategori : 'Market',
       ipucuKapali: !!s.ipucuKapali,
+      hatirlat: { taksit: !!(s.hatirlat && s.hatirlat.taksit), gunluk: !!(s.hatirlat && s.hatirlat.gunluk) },
     };
   }
   function load() {
@@ -161,6 +180,7 @@
   let state = load();
   let saveWarned = false;
   function save() {
+    queueReminderSync();
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) {
       if (!saveWarned) { saveWarned = true; toast('Bu tarayıcı verileri kaydetmiyor. Gizli sekmedeysen normal bir sekmede aç.'); }
@@ -347,6 +367,7 @@
       fT.tur.value = 'toplam';
       fT.tutar.value = fmtInput(t.total);
       fT.sayi.value = t.count;
+      fT.gun.value = t.gun || '';
     }
     updateTutarLabel();
     updateTaksitPreview();
@@ -374,12 +395,16 @@
     if (!ad) return err('Ne aldığını yaz, örneğin "telefon".');
     if (!(amt > 0)) return err('Tutarı rakamla yaz, örneğin 24.000.');
     if (!(n >= 1 && n <= 60)) return err('Taksit sayısı 1 ile 60 arasında olmalı.');
+    const gunRaw = fT.gun.value.trim();
+    const gun = parseInt(gunRaw, 10);
+    if (gunRaw && !(gun >= 1 && gun <= 31)) return err('Ödeme günü 1 ile 31 arasında bir sayı olmalı.');
     const rec = {
       id: editingTaksit ? editingTaksit.id : uid(),
       ad, kart: fT.kart.value.trim(),
       total: round2(fT.tur.value === 'aylik' ? amt * n : amt),
       count: n, first: mpIlk.get(),
     };
+    if (gun) rec.gun = gun;
     if (editingTaksit) state.taksitler = state.taksitler.map((x) => (x.id === rec.id ? rec : x));
     else state.taksitler.push(rec);
     save();
@@ -631,7 +656,7 @@
   }
   const dataNote = `Resmi enflasyon verisi: ${T.kaynak}. Son veri ${ymLong(LAST)}.`;
   $('#tufe-note').textContent = dataNote;
-  $('#about-data').textContent = dataNote + ' Uygulama sürümü 0.3.';
+  $('#about-data').textContent = dataNote + ' Uygulama sürümü 0.4.';
 
   // =================================================================
   // HARCAMALAR (günlük masraf)
@@ -894,6 +919,16 @@
   $('#btn-export').addEventListener('click', async () => {
     const data = JSON.stringify({ ...state, disaAktarim: new Date().toISOString() }, null, 2);
     const name = `cep-defteri-yedek-${new Date().toISOString().slice(0, 10)}.json`;
+    if (IS_NATIVE && Filesystem && Share) {
+      try {
+        const w = await Filesystem.writeFile({ path: name, data, directory: 'CACHE', encoding: 'utf8' });
+        await Share.share({ title: 'Cep Defteri yedeği', files: [w.uri] });
+        $('#settings-msg').textContent = 'Yedeği kaydetmek istediğin yeri seç: Dosyalar, Drive ya da e-posta.';
+      } catch (e) {
+        if (!/cancel/i.test(String(e && e.message))) $('#settings-msg').textContent = 'Yedek oluşturulamadı. Bir daha dene.';
+      }
+      return;
+    }
     const file = new File([data], name, { type: 'application/json' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Cep Defteri yedeği' }); return; } catch (e) { if (e.name === 'AbortError') return; }
@@ -928,7 +963,7 @@
 
   // ---------- Ana ekrana ekleme ipucu ----------
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const standalone = IS_NATIVE || window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const coarse = window.matchMedia('(pointer: coarse)').matches; // dokunmatik ekran
   let deferredPrompt = null;
 
@@ -963,6 +998,7 @@
     if (choice && choice.outcome === 'accepted') hideWelcome(); else renderWelcome();
   });
   $('#btn-show-welcome').hidden = standalone;
+  if (IS_NATIVE) $('#btn-export').textContent = 'Yedeği kaydet ya da paylaş';
   $('#btn-show-welcome').addEventListener('click', () => { $('#dlg-settings').close(); showWelcome(); });
   if (!standalone && coarse && !state.ipucuKapali) showWelcome();
 
@@ -989,8 +1025,98 @@
   });
   window.addEventListener('appinstalled', () => { deferredPrompt = null; hideWelcome(); });
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  if (!IS_NATIVE && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // =================================================================
+  // HATIRLATMALAR (yalnızca telefon uygulamasında)
+  // =================================================================
+  function queueReminderSync() {
+    if (!LN) return;
+    clearTimeout(reminderTimer);
+    reminderTimer = setTimeout(() => { syncReminders().catch(() => {}); }, 400);
+  }
+  // Önümüzdeki aylarda ödeme günü yazılı taksitler için, ödemeden bir gün önce saat 10.00'da.
+  function taksitReminders() {
+    const byDate = new Map();
+    const now = Date.now();
+    for (let i = 0; i < 13; i++) {
+      const ym = addM(NOW, i);
+      for (const t of state.taksitler) {
+        if (!t.gun) continue;
+        const amt = payIn(t, ym);
+        if (!(amt > 0)) continue;
+        const [y, m] = ymParts(ym);
+        const day = Math.min(t.gun, daysInMonth(ym));
+        const at = new Date(y, m - 1, day - 1, 10, 0, 0);
+        if (at.getTime() <= now) continue;
+        const k = at.getTime();
+        if (!byDate.has(k)) byDate.set(k, []);
+        byDate.get(k).push({ t, amt });
+      }
+    }
+    return [...byDate.entries()].sort((a, b) => a[0] - b[0]).slice(0, 60).map(([k, list], i) => {
+      const total = list.reduce((s, x) => s + x.amt, 0);
+      const body = list.length === 1
+        ? `${list[0].t.ad} taksiti: ${tl(list[0].amt)}${list[0].t.kart ? ` (${list[0].t.kart})` : ''}`
+        : `${list.length} taksit ödemen var, toplam ${tl(total)}: ${list.map((x) => x.t.ad).join(', ')}`;
+      return { id: 1000 + i, title: 'Yarın taksit günü', body, schedule: { at: new Date(k), allowWhileIdle: true } };
+    });
+  }
+  async function syncReminders() {
+    if (!LN) return;
+    const perm = await LN.checkPermissions();
+    const pending = await LN.getPending();
+    if (pending.notifications.length) await LN.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
+    if (perm.display !== 'granted') return;
+    const list = [];
+    if (state.hatirlat.gunluk) {
+      list.push({ id: 1, title: 'Bugünün harcamaları', body: 'Bugün yaptığın harcamaları yazmayı unutma.', schedule: { on: { hour: 21, minute: 0 }, allowWhileIdle: true } });
+    }
+    if (state.hatirlat.taksit) list.push(...taksitReminders());
+    if (list.length) await LN.schedule({ notifications: list });
+  }
+  async function ensureNotifyPermission() {
+    let p = await LN.checkPermissions();
+    if (p.display !== 'granted' && p.display !== 'denied') p = await LN.requestPermissions();
+    return p.display === 'granted';
+  }
+  function renderReminderBox() {
+    $('#hat-taksit').checked = state.hatirlat.taksit;
+    $('#hat-gunluk').checked = state.hatirlat.gunluk;
+    const noDay = state.hatirlat.taksit && state.taksitler.length && !state.taksitler.some((t) => t.gun);
+    $('#hat-msg').textContent = noDay ? 'Hatırlatma için taksitlerine "Ayın kaçında ödüyorsun?" bilgisini ekle.' : '';
+  }
+  if (LN) {
+    $('#hatirlat-box').hidden = false;
+    $('#fld-gun').hidden = false;
+    for (const [id, key] of [['#hat-taksit', 'taksit'], ['#hat-gunluk', 'gunluk']]) {
+      $(id).addEventListener('change', async (e) => {
+        const on = e.target.checked;
+        if (on && !(await ensureNotifyPermission())) {
+          e.target.checked = false;
+          $('#hat-msg').textContent = 'Bildirim izni verilmedi. Telefonun ayarlarında Cep Defteri’nin bildirimlerini açabilirsin.';
+          return;
+        }
+        state.hatirlat[key] = on;
+        save();
+        renderReminderBox();
+        if (on) toast(key === 'taksit' ? 'Taksit hatırlatmaları açıldı.' : 'Akşam hatırlatması açıldı.');
+      });
+    }
+    $('#btn-settings').addEventListener('click', renderReminderBox);
+    queueReminderSync();
+  }
+
+  // Android geri tuşu: önce açık pencereyi kapatır, sonra ana sekmeye döner, en son uygulamayı arka plana alır.
+  if (AppPlugin) {
+    AppPlugin.addListener('backButton', () => {
+      const open = [...document.querySelectorAll('dialog[open]')].pop();
+      if (open) { open.close(); return; }
+      if (currentView !== 'view-harcama') { showView('view-harcama'); return; }
+      (AppPlugin.minimizeApp ? AppPlugin.minimizeApp() : AppPlugin.exitApp()).catch(() => AppPlugin.exitApp());
+    });
   }
 
   // ---------- Başlat ----------
@@ -1001,5 +1127,5 @@
   if (document.getElementById(startView)) showView(startView);
 
   // Test ve hata ayıklama için
-  window.__cep = { idx, yoy, LAST, FIRST, itemChange, parseNum, state: () => state };
+  window.__cep = { idx, yoy, LAST, FIRST, itemChange, parseNum, state: () => state, taksitReminders };
 })();

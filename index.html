@@ -311,6 +311,10 @@
       <span id="lbl-ilk">İlk taksit ayı</span>
       <div class="mp" id="mp-ilk" aria-labelledby="lbl-ilk"></div>
     </div>
+    <label class="field" id="fld-gun" hidden>
+      <span>Ayın kaçında ödüyorsun?</span>
+      <input name="gun" type="number" inputmode="numeric" min="1" max="31" placeholder="Örneğin 15. Hatırlatma için, isteğe bağlı">
+    </label>
     <p class="preview" id="taksit-preview" aria-live="polite"></p>
     <p class="error" id="taksit-error" role="alert"></p>
     <div class="dlg-actions">
@@ -362,6 +366,12 @@
       <button type="button" class="btn danger ghost" id="btn-wipe">Tüm verileri sil</button>
     </div>
     <p class="error" id="settings-msg" role="status"></p>
+    <section class="reminders" id="hatirlat-box" hidden>
+      <h3>Hatırlatmalar</h3>
+      <label class="switch"><input type="checkbox" id="hat-taksit"><span>Taksit gününden bir gün önce, saat 10.00’da hatırlat</span></label>
+      <label class="switch"><input type="checkbox" id="hat-gunluk"><span>Her akşam 21.00’de harcamalarını yazmayı hatırlat</span></label>
+      <p class="note" id="hat-msg"></p>
+    </section>
     <h3>Bu uygulama ne yapar, ne yapmaz?</h3>
     <p>Cep Defteri bir hesap makinesi ve not defteridir. Sonuçlar yalnızca senin girdiğin rakamlara ve resmi TÜFE verisine dayanır. Yatırım, kredi ya da hukuki tavsiye vermez, bankana bağlanmaz.</p>
     <p class="note">Yedek dosyası harcamalarını, taksitlerini, sepetini ve bütçeni içerir.</p>

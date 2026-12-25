@@ -1,6 +1,6 @@
 // Önce ağdan dener, internet yoksa önbellekteki kopyayı açar.
 // Böylece yeni TÜFE verisi yayımlanınca hemen görünür, çevrimdışıyken de uygulama çalışır.
-const CACHE = 'cepdefteri-v4';
+const CACHE = 'cepdefteri-v5';
 const ASSETS = [
   './', 'index.html', 'gizlilik.html', 'styles.css', 'app.js', 'tufe.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

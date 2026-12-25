@@ -188,6 +188,21 @@ main { max-width: 560px; margin: 0 auto; padding: 16px 16px 0; }
 .day { margin: 0 0 16px; }
 .day-head { display: flex; justify-content: space-between; font-weight: 700; font-size: .95rem; margin: 0 0 6px; padding: 0 4px; }
 .day .ledger:empty { display: none; }
+.reminders { display: grid; gap: 10px; }
+.reminders .note { margin: 0; }
+.switch { display: flex; align-items: center; gap: 12px; font-size: .95rem; cursor: pointer; }
+.switch span { flex: 1; }
+.switch input {
+  appearance: none; -webkit-appearance: none; flex: none; width: 50px; height: 30px; min-height: 0; padding: 0; margin: 0;
+  border: 0; border-radius: 999px; background: var(--rule); position: relative; cursor: pointer; transition: background-color .2s;
+}
+.switch input::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(29, 43, 54, .3); transition: transform .2s;
+}
+.switch input:checked { background: var(--teal); }
+.switch input:checked::after { transform: translateX(20px); }
+.switch input:focus { box-shadow: 0 0 0 3px var(--teal-soft); }
 .check { display: flex; align-items: center; gap: 10px; font-size: .95rem; }
 .check input { width: 20px; height: 20px; min-height: 0; accent-color: var(--teal); }
 
